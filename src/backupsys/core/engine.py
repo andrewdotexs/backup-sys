@@ -339,7 +339,7 @@ class BackupEngine:
         )
 
         # 1b) modalità specchio: cosa sparirebbe dalla copia corrente, controllato PRIMA di scrivere
-        rename_sources = {os.path.normcase(os.path.normpath(str(m.existing))) for m in renames.values()}
+        rename_sources = {os.path.normcase(os.path.normpath(display_path(str(m.existing)))) for m in renames.values()}
         if job.mirror:
             mplan = plan_mirror(jlayout, scanned, dest.encrypted, rename_sources)
             in_backup = plan.existing_count + mplan.files

@@ -239,3 +239,25 @@ def test_catalog_migration_adds_removed_column(tmp_path: Path) -> None:
     cat = Catalog(path)
     cat.record_dest(1, "d", "Disco", status="ok", removed=5)
     assert cat.run_dests(1)[0]["removed"] == 5
+
+
+def test_long_path_prefix_does_not_break_move_detection(menv: Env, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Regressione Windows: os.walk(long_path(...)) restituisce percorsi con \\\\?\\ e gli spostamenti
+    venivano contati come cancellazioni (pausa ingiustificata). Qui il prefisso si simula."""
+    import backupsys.core.mirror as mirror
+
+    real_walk = os.walk
+
+    def prefixed_walk(top, *a, **k):  # type: ignore[no-untyped-def]
+        for root, dirs, files in real_walk(top, *a, **k):
+            yield "\\\\?\\" + root, dirs, files
+
+    monkeypatch.setattr(mirror.os, "walk", prefixed_walk)
+    monkeypatch.setattr(mirror, "display_path", lambda p: p[4:] if p.startswith("\\\\?\\") else p)
+    menv.job.guard_min_files = 10
+    for i in range(20):
+        menv.write(f"vecchia/f{i:02d}.txt", f"dato {i}")
+    menv.run()
+    os.rename(menv.src / "vecchia", menv.src / "nuova")
+    r = menv.run()
+    assert r.status == db.OK and r.dests[0].removed == 20

@@ -14,7 +14,7 @@ import os
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from backupsys.core.fsutil import IS_WINDOWS, long_path
+from backupsys.core.fsutil import IS_WINDOWS, display_path, long_path
 from backupsys.core.layout import PARTIAL_SUFFIX, JobLayout
 from backupsys.core.planner import dest_path_for
 from backupsys.core.scanner import ScanResult
@@ -25,7 +25,8 @@ def _key(s: str) -> str:
 
 
 def _norm(p: str) -> str:
-    return os.path.normcase(os.path.normpath(p))
+    # senza il prefisso \\?\ (os.walk su long_path lo aggiunge su Windows): altrimenti i confronti falliscono
+    return os.path.normcase(os.path.normpath(display_path(p)))
 
 
 @dataclass
