@@ -250,7 +250,8 @@ def test_long_path_prefix_does_not_break_move_detection(menv: Env, monkeypatch: 
 
     def prefixed_walk(top, *a, **k):  # type: ignore[no-untyped-def]
         for root, dirs, files in real_walk(top, *a, **k):
-            yield "\\\\?\\" + root, dirs, files
+            # su Windows il prefisso c'è già: lo si aggiunge solo dove manca (Linux)
+            yield (root if root.startswith("\\\\?\\") else "\\\\?\\" + root), dirs, files
 
     monkeypatch.setattr(mirror.os, "walk", prefixed_walk)
     monkeypatch.setattr(mirror, "display_path", lambda p: p[4:] if p.startswith("\\\\?\\") else p)
