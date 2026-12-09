@@ -20,6 +20,7 @@ ROOT_DIR = "backup-sys"
 MARKER_NAME = ".bsys-volume.json"
 CURRENT = "current"
 VERSIONS = "versions"
+REMOVED = "removed"  # modalità specchio: file non più presenti sul PC
 META = ".bsys"
 PARTIAL_SUFFIX = ".bsys-partial"
 
@@ -76,15 +77,30 @@ class JobLayout:
     def manifests(self) -> Path:
         return self.meta / "manifests"
 
+    @property
+    def removed(self) -> Path:
+        return self.root / REMOVED
+
     def version_runs(self) -> list[str]:
-        if not self.versions.is_dir():
+        return self._runs(self.versions)
+
+    def removed_runs(self) -> list[str]:
+        return self._runs(self.removed)
+
+    @staticmethod
+    def _runs(folder: Path) -> list[str]:
+        if not folder.is_dir():
             return []
-        return sorted(p.name for p in self.versions.iterdir() if p.is_dir() and TS_RE.match(p.name))
+        return sorted(p.name for p in folder.iterdir() if p.is_dir() and TS_RE.match(p.name))
 
     def unique_run_ts(self, ts: str) -> str:
         """Evita collisioni se due esecuzioni partono nello stesso secondo."""
         candidate, n = ts, 1
-        while (self.versions / candidate).exists() or (self.manifests / f"{candidate}.jsonl").exists():
+        while (
+            (self.versions / candidate).exists()
+            or (self.removed / candidate).exists()
+            or (self.manifests / f"{candidate}.jsonl").exists()
+        ):
             n += 1
             candidate = f"{ts}_{n}"
         return candidate

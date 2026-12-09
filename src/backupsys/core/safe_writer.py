@@ -95,14 +95,27 @@ class SafeWriter:
         if not is_relative_to(dest, self._current) or ".." in dest.parts:
             raise ValueError(f"Percorso di destinazione fuori da current/: {dest}")
 
-    def _archive(self, existing: Path) -> str:
-        """Sposta (rename, stesso volume) un file/cartella di current/ nell'area versioni dell'esecuzione."""
+    def remove_from_current(self, existing: Path) -> str:
+        """Modalità specchio: toglie dalla copia corrente un file o una cartella che non esiste più sul PC.
+
+        NON cancella: sposta (rename sullo stesso volume) in ``removed/<run>/``, da dove si può ripristinare;
+        solo la rotazione potrà eliminarlo, dopo il tempo minimo configurato.
+        """
+        self._check_inside_current(existing)
+        if existing == self._current:
+            raise ValueError("Non si può togliere l'intera copia corrente")
+        return self._archive(existing, Path(self.layout.removed) / self.run_ts)
+
+    def _archive(self, existing: Path, area_root: Path | None = None) -> str:
+        """Sposta (rename, stesso volume) un file/cartella di current/ nell'area versioni dell'esecuzione
+        (o in ``area_root``)."""
+        root = area_root or self._version_root
         rel = existing.relative_to(self._current)
-        target = self._version_root / rel
+        target = root / rel
         n = 1
         while os.path.lexists(long_path(target)):  # caso limite: stesso percorso archiviato due volte
             n += 1
-            target = self._version_root / rel.parent / f"{rel.name}.~{n}"
+            target = root / rel.parent / f"{rel.name}.~{n}"
         os.makedirs(long_path(target.parent), exist_ok=True)
         rename_no_clobber(existing, target)
         self.manifest.archived(self._rel(existing), self._rel(target))

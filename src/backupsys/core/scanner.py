@@ -32,6 +32,11 @@ class ScanResult:
     errors: list[tuple[str, str]] = field(default_factory=list)  # (percorso, messaggio)
     excluded: int = 0
     unreadable_sources: list[str] = field(default_factory=list)  # cartelle sorgente non leggibili del tutto
+    #: cartelle presenti sul PC (percorsi relativi a current/, es. "C/Users/flavi/Documenti")
+    dirs: set[str] = field(default_factory=set)
+    #: percorsi (relativi a current/) da non toccare mai in modalità specchio: cartelle o file non letti,
+    #: collegamenti non seguiti, sorgenti non leggibili. Vale anche per tutto ciò che sta sotto.
+    protected: set[str] = field(default_factory=set)
 
     @property
     def total_bytes(self) -> int:
@@ -114,7 +119,10 @@ def scan_source(source: str, excluder: Excluder, follow_symlinks: bool, result: 
     if not os.path.isdir(root):
         result.errors.append((source, "Cartella sorgente non trovata o non accessibile"))
         result.unreadable_sources.append(source)
+        result.protected.add(key)
         return
+    parts = key.split("/")
+    result.dirs.update("/".join(parts[: i + 1]) for i in range(len(parts)))  # la sorgente e i suoi antenati
     stack: list[tuple[str, str]] = [(root, "")]
     while stack:
         dir_abs, dir_rel = stack.pop()
@@ -124,6 +132,7 @@ def scan_source(source: str, excluder: Excluder, follow_symlinks: bool, result: 
             msg = f"Impossibile leggere la cartella: {e.strerror or e}"
             if not dir_rel:
                 result.unreadable_sources.append(source)
+            result.protected.add(f"{key}/{dir_rel}" if dir_rel else key)
             result.errors.append((display_path(dir_abs), msg))
             continue
         with it:
@@ -131,6 +140,7 @@ def scan_source(source: str, excluder: Excluder, follow_symlinks: bool, result: 
                 rel = f"{dir_rel}/{entry.name}" if dir_rel else entry.name
                 try:
                     if not follow_symlinks and _is_link(entry):
+                        result.protected.add(f"{key}/{rel}")
                         continue
                     if excluder.path_excluded(entry.path):
                         result.excluded += 1
@@ -141,6 +151,7 @@ def scan_source(source: str, excluder: Excluder, follow_symlinks: bool, result: 
                         if excluder.dir_excluded(rel):
                             result.excluded += 1
                             continue
+                        result.dirs.add(f"{key}/{rel}")
                         stack.append((entry.path, rel))
                     elif entry.is_file(follow_symlinks=follow_symlinks):
                         if entry.name.endswith(".bsys-partial") or excluder.file_excluded(rel):
@@ -149,6 +160,7 @@ def scan_source(source: str, excluder: Excluder, follow_symlinks: bool, result: 
                         st = entry.stat(follow_symlinks=follow_symlinks)
                         result.files.append(SourceFile(key, rel, entry.path, st.st_size, st.st_mtime_ns))
                 except OSError as e:
+                    result.protected.add(f"{key}/{rel}")
                     result.errors.append((display_path(entry.path), f"Errore di accesso: {e.strerror or e}"))
 
 

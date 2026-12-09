@@ -86,6 +86,8 @@ def job_from_form(form: dict[str, object], existing: Job | None) -> Job:
         "guard_threshold_percent": float(g("guard_threshold", "30") or 30),
         "guard_min_files": int(g("guard_min_files", "50") or 50),
         "verify_every_days": int(g("verify_every_days")) if g("verify_every_days").strip() else None,
+        "mirror": bool(form.get("mirror")),
+        "mirror_threshold_percent": float(g("mirror_threshold", "20") or 20),
     }
     if existing:
         return existing.model_copy(update=data)
@@ -108,6 +110,7 @@ def dest_from_form(form: dict[str, object], existing: Destination | None) -> Des
             max_versions_percent=float(g("max_versions_percent", "30") or 30),
             max_backup_gb=float(g("max_backup_gb").replace(",", ".")) if g("max_backup_gb").strip() else None,
             min_age_days=int(g("min_age_days", "30") or 30),
+            removed_min_age_days=int(g("removed_min_age_days", "90") or 90),
         ),
     }
     if existing:

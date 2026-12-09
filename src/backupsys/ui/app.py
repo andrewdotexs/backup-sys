@@ -105,6 +105,7 @@ def create_app(
     env.filters["describe"] = describe
     env.filters["q"] = lambda s: quote(str(s), safe="")
     env.globals["version"] = __version__
+    env.globals["area_label"] = restore_mod.area_label
     app.mount("/static", StaticFiles(directory=str(HERE / "static")), name="static")
     allowed_hosts = {f"127.0.0.1:{port}", f"localhost:{port}", "127.0.0.1", "localhost", "testserver"}
 

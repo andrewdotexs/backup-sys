@@ -44,6 +44,7 @@
       <label>Quota massima per backup-sys <input type="number" name="max_backup_gb" min="0.01" step="any" value="{{ '%g' % dest.retention.max_backup_gb if dest.retention.max_backup_gb else '' }}" placeholder="tutto"> GB</label>
       <label>Le versioni possono occupare al massimo il <input type="number" name="max_versions_percent" min="1" max="95" value="{{ '%.0f' % dest.retention.max_versions_percent }}"> % della quota (o del disco)</label>
       <label>Non ruotare mai versioni più giovani di <input type="number" name="min_age_days" min="0" value="{{ dest.retention.min_age_days }}"> giorni</label>
+      <label>Conserva i file rimossi dal PC (modalità specchio) almeno <input type="number" name="removed_min_age_days" min="0" value="{{ dest.retention.removed_min_age_days }}"> giorni</label>
     </div>
     <small class="muted">Le versioni vengono ruotate quando superano il loro limite, quando backup-sys supererebbe la quota,
       oppure quando lo spazio libero non basta per la copia in corso. Quota vuota = tutto il disco.</small>

@@ -16,6 +16,8 @@ La regola che guida tutto il progetto:
 > (`current/`) dei dischi di backup. Ogni file presente sul PC è sempre presente sul backup.
 > L'**unica** eccezione, scelta esplicitamente (D3), è la **rotazione delle vecchie versioni** in `versions/`
 > quando lo spazio sul disco supera i limiti configurati — con le regole rigide descritte in §4.5.
+> La **modalità specchio** (S1–S4, opzionale per singolo backup) toglie da `current/` ciò che non esiste più
+> sul PC, ma *spostandolo* in `removed/<data>/`: anche lì solo la rotazione può eliminarlo (§4.6).
 
 Conseguenze dirette dell'invariante:
 
@@ -204,6 +206,17 @@ Il modulo `core/retention.py` è **l'unico** autorizzato a cancellare, e solo ca
 
 Il test AST anti-cancellazione permette le API di cancellazione **solo** in `retention.py`.
 
+### 4.6 Modalità specchio (S1–S4, decise il 2026-12-09)
+Opzionale per singolo backup, **spenta di default**. Rende la copia corrente identica al PC:
+- file e cartelle che non esistono più sul PC (cancellati, spostati, rinominati o esclusi) vengono **spostati**
+  da `current/` in `removed/<data>/` (rename sullo stesso volume), da dove si ripristinano (S2a);
+- la rotazione può eliminarli solo dopo `removed_min_age_days` (default **90 giorni**, S3) e solo se serve spazio;
+- prima vengono copiati i file nuovi e collegati gli spostati (hard link), poi tolti i vecchi nomi: spostare
+  una cartella sul PC non ricopia nulla e non occupa spazio in più;
+- **protezioni**: mai nulla sotto cartelle/file non leggibili, collegamenti non seguiti o sorgenti non
+  accessibili; pausa con conferma se sparirebbe più del **20%** dei file del backup (S4, configurabile;
+  gli spostamenti non contano); nessuna pulizia se la copia si è interrotta (annullata, disco pieno o scollegato).
+
 ---
 
 ## 5. Destinazioni
@@ -262,6 +275,10 @@ Il test AST anti-cancellazione permette le API di cancellazione **solo** in `ret
 | D5 | Pulizia | Nessuna funzione di cancellazione manuale nel programma; l'unica cancellazione automatica è la rotazione di D3 |
 | D6 | Rete | **Percorsi UNC / unità di rete mappate** |
 | D7 | Lingua | **Solo italiano** |
+| S1 | Modalità specchio | **Sì**, opzionale per singolo backup, spenta di default |
+| S2 | File non più sul PC | **(a)** spostati in `removed/<data>/`, recuperabili, eliminati poi dalla rotazione |
+| S3 | Conservazione minima dei rimossi | **90 giorni** (configurabile per disco) |
+| S4 | Pausa per cancellazioni di massa | oltre il **20%** dei file del backup (configurabile) |
 
 ---
 

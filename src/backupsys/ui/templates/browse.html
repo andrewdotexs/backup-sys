@@ -21,7 +21,7 @@
       <input type="hidden" name="job" value="{{ job.id }}"><input type="hidden" name="dest" value="{{ dest.id }}">
       <label>Mostra
         <select name="area" data-autosubmit>
-          {% for a in areas %}<option value="{{ a }}" {{ 'selected' if a == area }}>{{ 'Copia corrente' if a == 'current' else 'Versioni sostituite il ' ~ a.split('/')[1].replace('T', ' alle ') }}</option>{% endfor %}
+          {% for a in areas %}<option value="{{ a }}" {{ 'selected' if a == area }}>{{ area_label(a) }}</option>{% endfor %}
         </select></label>
     </form>
     <nav class="crumbs">

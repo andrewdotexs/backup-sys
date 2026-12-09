@@ -21,8 +21,9 @@
 <section class="card alert">
   <h2>⚠ «{{ r.job.name }}» è in pausa per sicurezza</h2>
   <p>{{ r.last.message }}</p>
-  <p>Se hai appena riorganizzato o modificato molti file di proposito, puoi confermare. Se non sai spiegarti queste modifiche
-     <strong>potrebbe trattarsi di un ransomware</strong>: non confermare, scollega i dischi di backup e controlla il PC.</p>
+  <p>Se hai appena riorganizzato, modificato o cancellato molti file di proposito, puoi confermare. Se non sai spiegarti queste
+     modifiche o cancellazioni <strong>potrebbe trattarsi di un errore o di un ransomware</strong>: non confermare, scollega i dischi
+     di backup e controlla il PC.</p>
   <div class="row">{{ run_button(r.job, csrf, "Confermo, procedi con il backup", confirm=True) }}
     <a class="button small" href="/runs/{{ r.last.id }}">Dettagli</a></div>
 </section>

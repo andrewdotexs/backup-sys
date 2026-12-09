@@ -1,9 +1,11 @@
 """Rotazione delle vecchie versioni (D3) — L'UNICO modulo del programma che può cancellare.
 
 Regole (verificate dai test):
-- cancella SOLO cartelle intere ``<disco>/backup-sys/<job>/versions/<timestamp>``;
+- cancella SOLO cartelle intere ``<disco>/backup-sys/<job>/versions/<timestamp>`` e (modalità specchio)
+  ``<disco>/backup-sys/<job>/removed/<timestamp>``;
 - MAI nulla dentro ``current/``;
-- MAI versioni più giovani di ``min_age_days``, né quelle dell'esecuzione in corso;
+- MAI versioni più giovani di ``min_age_days`` (file rimossi dal PC: ``removed_min_age_days``),
+  né quelle dell'esecuzione in corso;
 - si ferma appena rientra nei limiti; se non può rientrare, non cancella altro.
 """
 
@@ -18,7 +20,7 @@ from pathlib import Path
 
 from backupsys.config.models import RetentionPolicy
 from backupsys.core.fsutil import disk_usage, long_path
-from backupsys.core.layout import CURRENT, ROOT_DIR, TS_RE, VERSIONS, DestLayout, parse_timestamp
+from backupsys.core.layout import CURRENT, REMOVED, ROOT_DIR, TS_RE, VERSIONS, DestLayout, parse_timestamp
 
 
 class RetentionSafetyError(Exception):
@@ -100,8 +102,8 @@ def _assert_deletable(folder: Path, backup_root: Path) -> None:
         raise RetentionSafetyError(f"Rifiuto: {folder} è un link")
     if not TS_RE.match(real.name):
         raise RetentionSafetyError(f"Rifiuto: {real.name} non è una cartella di versione")
-    if real.parent.name != VERSIONS:
-        raise RetentionSafetyError(f"Rifiuto: {real} non è dentro versions/")
+    if real.parent.name not in (VERSIONS, REMOVED):
+        raise RetentionSafetyError(f"Rifiuto: {real} non è dentro versions/ o removed/")
     job_root = real.parent.parent
     if job_root.parent != root or root.name != ROOT_DIR:
         raise RetentionSafetyError(f"Rifiuto: {real} non è nella struttura backup-sys")
@@ -114,17 +116,19 @@ class _Candidate:
     folder: Path
     ts: str
     when: datetime
+    area: str = VERSIONS  # VERSIONS oppure REMOVED
 
 
 def _candidates(layout: DestLayout) -> list[_Candidate]:
     out: list[_Candidate] = []
     for job_root in layout.job_roots():
-        vdir = job_root / VERSIONS
-        if not vdir.is_dir():
-            continue
-        for p in vdir.iterdir():
-            if p.is_dir() and not p.is_symlink() and TS_RE.match(p.name):
-                out.append(_Candidate(p, p.name, parse_timestamp(p.name)))
+        for area in (VERSIONS, REMOVED):
+            vdir = job_root / area
+            if not vdir.is_dir():
+                continue
+            for p in vdir.iterdir():
+                if p.is_dir() and not p.is_symlink() and TS_RE.match(p.name):
+                    out.append(_Candidate(p, p.name, parse_timestamp(p.name), area))
     out.sort(key=lambda c: (c.when, c.ts))
     return out
 
@@ -148,14 +152,17 @@ def measure(layout: DestLayout) -> tuple[int, int]:
     if not layout.root.is_dir():
         return 0, 0
     total = versions = 0
+    seen: set[tuple[int, int]] = set()  # hard link condivisi tra current/, versions/ e removed/: contati una volta
     with os.scandir(long_path(layout.root)) as it:
         for e in it:
             if e.is_dir(follow_symlinks=False):
                 job = Path(e.path)
-                for child in job.iterdir() if job.is_dir() else []:
-                    size = tree_size(child) if child.is_dir() else child.stat().st_size
+                # current/ per prima: un dato condiviso con versions/ o removed/ non pesa sulle versioni
+                children = sorted(job.iterdir(), key=lambda c: c.name != CURRENT) if job.is_dir() else []
+                for child in children:
+                    size = tree_size(child, seen) if child.is_dir() else child.stat().st_size
                     total += size
-                    if child.name == VERSIONS:
+                    if child.name in (VERSIONS, REMOVED):  # versioni e file rimossi dal PC
                         versions += size
             elif e.is_file(follow_symlinks=False):
                 total += e.stat(follow_symlinks=False).st_size
@@ -184,12 +191,20 @@ def enforce(
     usage = usage or (lambda p: disk_usage(p))
     now = now or datetime.now()
     protect = protect or set()
-    min_age = timedelta(days=policy.min_age_days)
+    min_age = {
+        VERSIONS: timedelta(days=policy.min_age_days),
+        REMOVED: timedelta(days=policy.removed_min_age_days),
+    }
     report = RetentionReport()
     quota = int(policy.max_backup_gb * 2**30) if policy.max_backup_gb else None
 
     cands = _candidates(layout)
-    sizes = {c.folder: tree_size(c.folder) for c in cands}
+    # i dati condivisi (hard link) con current/ non si liberano cancellando una versione: non vanno contati
+    seen: set[tuple[int, int]] = set()
+    if cands:
+        for job_root in layout.job_roots():
+            tree_size(job_root / CURRENT, seen)
+    sizes = {c.folder: tree_size(c.folder, seen) for c in cands}
     versions_bytes = sum(sizes.values())
     backup_bytes = backup_size(layout) if quota else 0
     report.versions_bytes_before = versions_bytes
@@ -206,7 +221,7 @@ def enforce(
     for c in cands:
         if not over_limit():
             break
-        if c.ts in protect or now - c.when < min_age:
+        if c.ts in protect or now - c.when < min_age[c.area]:
             continue
         _assert_deletable(c.folder, layout.root)
         size = sizes[c.folder]
@@ -222,6 +237,7 @@ def enforce(
     if not report.within_limits:
         report.message = (
             "Limiti di spazio non rispettati: le versioni rimaste sono troppo recenti per essere ruotate "
-            f"(età minima {policy.min_age_days} giorni) oppure la copia corrente occupa troppo spazio."
+            f"(età minima {policy.min_age_days} giorni, {policy.removed_min_age_days} per i file rimossi dal PC) "
+            "oppure la copia corrente occupa troppo spazio."
         )
     return report

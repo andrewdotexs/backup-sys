@@ -104,7 +104,7 @@ e copiare anche senza backup-sys.
 |---|---|
 | Crei un file sul PC | Viene copiato |
 | Modifichi un file | La nuova versione va in `current\`, la vecchia in `versions\<data>\` |
-| Cancelli un file dal PC | Resta sul backup |
+| Cancelli un file dal PC | Resta sul backup (con la **modalità specchio**: viene spostato tra i *rimossi*, vedi sotto) |
 | Rinomini o sposti un file sul PC | Viene riconosciuto dal contenuto (stessa dimensione, data e impronta SHA-256): il nuovo nome viene **collegato** al dato già sul backup (hard link NTFS, nessuna copia e nessuno spazio in più). Il vecchio nome resta e la pagina "Versioni" del nuovo nome mostra anche la storia del vecchio. Su exFAT/FAT32 il file viene copiato normalmente |
 | Cancelli un file dal backup | Viene ricopiato al giro successivo (se è ancora sul PC) |
 | Il disco non è collegato all'ora prevista | Il backup su quel disco parte appena lo ricolleghi |
@@ -115,15 +115,30 @@ e copiare anche senza backup-sys.
 | Stacchi il disco a metà copia | Nessun file corrotto: si scrive su `*.bsys-partial` e si rinomina solo a copia finita |
 | Cambia di colpo una gran parte dei file (ransomware?) | Il backup va **in pausa** e chiede conferma |
 
+### Modalità specchio (opzionale)
+In **Backup → Modifica → Modalità specchio** puoi rendere la copia sul disco di backup **identica al PC**:
+i file spostati, rinominati, cancellati o esclusi sul PC vengono tolti dalla copia corrente (`current\`).
+
+- **Non vengono cancellati subito**: finiscono in `removed\<data>\` e si ripristinano da **Ripristino**
+  («Rimosso dal PC il …»). La rotazione può eliminarli solo dopo il tempo minimo impostato sul disco
+  (default **90 giorni**) e solo se serve spazio.
+- **Spostare cartelle non costa nulla**: i file spostati vengono riconosciuti e collegati alla nuova posizione,
+  poi la vecchia posizione viene tolta; nessuna copia, nessuno spazio in più.
+- **Protezioni**: non tocca nulla sotto cartelle o file che non si sono potuti leggere, né i backup di cartelle
+  sorgente non raggiungibili (es. disco scollegato); va **in pausa** e chiede conferma se in un solo backup
+  sparirebbe più del 20% dei file (gli spostamenti non contano); se la copia si interrompe non fa pulizia.
+
 ### Rotazione delle versioni (l'unica cancellazione automatica)
 Per ogni disco, in **Dischi → Gestisci → Spazio e versioni**, imposti:
 - una **quota** facoltativa: lo spazio massimo che backup-sys può occupare su quel disco (vuoto = tutto il disco);
 - la percentuale massima della quota (o del disco) per le versioni (default 30%);
-- l'età minima sotto cui una versione non viene mai ruotata (default 30 giorni).
+- l'età minima sotto cui una versione non viene mai ruotata (default 30 giorni);
+- quanto conservare almeno i file rimossi dalla modalità specchio (default 90 giorni).
 
 Le versioni vengono ruotate quando superano il loro limite, quando backup-sys supererebbe la quota,
 oppure quando lo spazio libero non basta per la copia in corso. In quel caso conta il margine di sicurezza:
-il 2% del disco, al massimo 64 MB. In quei casi il programma cancella le cartelle `versions\<data>` **più vecchie**,
+il 2% del disco, al massimo 64 MB. In quei casi il programma cancella le cartelle `versions\<data>` (e
+`removed\<data>`) **più vecchie**,
 una alla volta, finché rientra. Non tocca mai `current\`, né le versioni più giovani dell'età minima.
 Se non basta, si ferma e ti avvisa. Ogni rotazione viene registrata nell'audit log.
 

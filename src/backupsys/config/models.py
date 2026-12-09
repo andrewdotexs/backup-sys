@@ -21,6 +21,8 @@ class RetentionPolicy(BaseModel):
     #: Le versioni possono occupare al massimo questa % della capacità (quota, se impostata, o disco).
     max_versions_percent: float = Field(30.0, ge=1, le=95)
     min_age_days: int = Field(30, ge=0)
+    #: File tolti dalla copia corrente dalla modalità specchio: conservati almeno per questi giorni.
+    removed_min_age_days: int = Field(90, ge=0)
 
 
 class Destination(BaseModel):
@@ -101,6 +103,11 @@ class Job(BaseModel):
     guard_threshold_percent: float = Field(30.0, ge=1, le=100)
     #: Il guard si attiva solo se il backup contiene almeno questo numero di file.
     guard_min_files: int = Field(50, ge=1)
+    #: Modalità specchio: i file che non esistono più sul PC vengono tolti dalla copia corrente
+    #: (spostati in removed/<data>, recuperabili, eliminati poi dalla rotazione).
+    mirror: bool = False
+    #: Modalità specchio: pausa se in un'esecuzione verrebbe tolta più di questa % dei file del backup.
+    mirror_threshold_percent: float = Field(20.0, ge=1, le=100)
     #: Verifica di integrità automatica ogni N giorni (None = solo manuale).
     verify_every_days: int | None = Field(30, ge=1)
 

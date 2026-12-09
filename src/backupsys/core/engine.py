@@ -20,9 +20,10 @@ from backupsys.catalog.db import Catalog
 from backupsys.config.models import Destination, Job
 from backupsys.core import retention
 from backupsys.core.fsutil import disk_usage, display_path, human_bytes, long_path
-from backupsys.core.layout import DestLayout, run_timestamp
+from backupsys.core.layout import DestLayout, JobLayout, run_timestamp
 from backupsys.core.locks import DestinationLock, LockBusyError
 from backupsys.core.manifest import ManifestWriter
+from backupsys.core.mirror import plan_mirror
 from backupsys.core.planner import Action, PlannedItem, build_plan
 from backupsys.core.renames import RenameMatch, find_renames
 from backupsys.core.safe_writer import SafeWriter, SourceChangedError
@@ -65,6 +66,7 @@ class DestResult:
     versioned: int = 0
     skipped: int = 0
     linked: int = 0  # rinominati/spostati sul PC: collegati al file già presente, senza ricopiarli
+    removed: int = 0  # modalità specchio: file tolti dalla copia corrente (spostati in removed/)
     bytes: int = 0
     errors: list[tuple[str, str]] = field(default_factory=list)
     pruned: list[tuple[str, int]] = field(default_factory=list)
@@ -161,6 +163,7 @@ class BackupEngine:
                     copied=dr.copied,
                     versioned=dr.versioned,
                     linked=dr.linked,
+                    removed=dr.removed,
                     skipped=dr.skipped,
                     bytes=dr.bytes,
                     errors=len(dr.errors),
@@ -202,6 +205,33 @@ class BackupEngine:
             prog.phase = "done"
             emit(prog)
         return result
+
+    def _mirror(
+        self,
+        job: Job,
+        dest: Destination,
+        jlayout: JobLayout,
+        scanned: ScanResult,
+        writer: SafeWriter,
+        rename_sources: set[str],
+        dr: DestResult,
+    ) -> None:
+        """Toglie dalla copia corrente ciò che non esiste più sul PC (dopo copie e collegamenti, così i
+        file spostati restano collegati al loro dato). Spostamento in removed/<data>, mai cancellazione."""
+        mplan = plan_mirror(jlayout, scanned, dest.encrypted, rename_sources)
+        for target in mplan.targets:
+            try:
+                writer.remove_from_current(target)
+            except OSError as e:
+                dr.errors.append((str(target), f"Non tolto dalla copia corrente: {e.strerror or e}"))
+                if not os.path.isdir(dest.path):
+                    dr.status, dr.message = db.FAILED, "Destinazione scollegata durante la copia"
+                    return
+        dr.removed = mplan.files
+        if mplan.files:
+            self.audit.log(
+                "mirror_removed", job=job.name, dest=dest.name, files=mplan.files, moved=mplan.renamed_old_names
+            )
 
     @staticmethod
     def _try_link(writer: SafeWriter, item: PlannedItem, match: RenameMatch) -> bool:
@@ -308,6 +338,24 @@ class BackupEngine:
             if i.dest_path not in renames
         )
 
+        # 1b) modalità specchio: cosa sparirebbe dalla copia corrente, controllato PRIMA di scrivere
+        rename_sources = {os.path.normcase(os.path.normpath(str(m.existing))) for m in renames.values()}
+        if job.mirror:
+            mplan = plan_mirror(jlayout, scanned, dest.encrypted, rename_sources)
+            in_backup = plan.existing_count + mplan.files
+            if in_backup >= job.guard_min_files and mplan.deletions:
+                pct = 100 * mplan.deletions / in_backup
+                if pct >= job.mirror_threshold_percent:
+                    reason = (
+                        f"modalità specchio: {mplan.deletions} file su {in_backup} ({pct:.0f}%) non esistono più "
+                        f"sul PC e verrebbero tolti dalla copia corrente (soglia {job.mirror_threshold_percent:.0f}%)"
+                    )
+                    if not options.override_guard:
+                        dr.status, dr.message = db.PAUSED, f"In pausa per sicurezza: {reason}"
+                        self.audit.log("mirror_paused", job=job.name, dest=dest.name, reason=reason)
+                        return dr
+                    self.audit.log("mirror_overridden", actor="user", job=job.name, dest=dest.name, reason=reason)
+
         # 2) rotazione versioni secondo la policy del disco, tenendo conto di ciò che va scritto
         report = retention.enforce(
             dlayout,
@@ -374,6 +422,8 @@ class BackupEngine:
                 prog.bytes_done += item.src.size
                 if prog.files_done % 25 == 0:
                     emit(prog)
+            if job.mirror and dr.status == db.RUNNING and not cancel.is_set():
+                self._mirror(job, dest, jlayout, scanned, writer, rename_sources, dr)
         finally:
             with contextlib.suppress(OSError):
                 manifest.close()
@@ -383,6 +433,8 @@ class BackupEngine:
                 dr.message = report.message
         if dr.linked and not dr.message:
             dr.message = f"{dr.linked} file rinominati o spostati riconosciuti: collegati senza ricopiarli"
+        if dr.removed and not dr.message:
+            dr.message = f"Modalità specchio: {dr.removed} file non più presenti sul PC spostati tra i rimossi"
         if dr.pruned and not dr.message:
             dr.message = f"Ruotate {len(dr.pruned)} cartelle di versioni ({human_bytes(report.freed_bytes)})"
         return dr

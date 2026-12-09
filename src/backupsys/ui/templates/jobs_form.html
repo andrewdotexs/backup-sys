@@ -47,6 +47,15 @@
     <small class="muted">Se il PC era spento all'orario previsto, il backup parte appena possibile. Un disco scollegato viene aggiornato appena lo ricolleghi.</small>
   </fieldset>
 
+  <fieldset>
+    <legend>Modalità specchio</legend>
+    <label class="check"><input type="checkbox" name="mirror" {{ 'checked' if job.mirror }}> Rendi la copia sul disco di backup identica al PC</label>
+    <small class="muted">I file spostati o cancellati sul PC vengono tolti dalla copia corrente del backup. Non vengono cancellati subito:
+      finiscono tra i <strong>rimossi</strong>, da dove puoi ripristinarli (Ripristino → «Rimosso dal PC il …»), e vengono eliminati
+      dalla rotazione solo dopo il tempo minimo impostato sul disco (default 90 giorni). Se invece la lasci spenta, sul backup resta tutto.</small>
+    <div class="row wrap"><label>Pausa per sicurezza se in un backup verrebbe tolto più del <input type="number" name="mirror_threshold" min="1" max="100" step="1" value="{{ '%.0f' % job.mirror_threshold_percent }}"> % dei file</label></div>
+  </fieldset>
+
   <details>
     <summary>Opzioni avanzate</summary>
     <div class="stack">

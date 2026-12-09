@@ -114,3 +114,25 @@ AppendOnlyMachine.TestCase.settings = settings(
     suppress_health_check=[HealthCheck.too_slow, HealthCheck.function_scoped_fixture],
 )
 TestAppendOnly = AppendOnlyMachine.TestCase
+
+
+class MirrorMachine(AppendOnlyMachine):
+    """Modalità specchio: dopo ogni backup la copia corrente è IDENTICA al PC e nessun contenuto
+    salvato va perso (sta in current/, versions/ o removed/)."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.env.job.mirror = True
+        self.env.job.guard_min_files = 10**6  # niente pause: qui si verifica la meccanica
+
+    @rule()
+    def backup(self) -> None:
+        super().backup()
+        pc = {p.relative_to(self.env.src).as_posix() for p in self.env.src.rglob("*") if p.is_file()}
+        cur = self.env.current()
+        bk = {p.relative_to(cur).as_posix() for p in cur.rglob("*") if p.is_file()} if cur.exists() else set()
+        assert bk == pc, f"copia corrente diversa dal PC: in più {bk - pc}, mancanti {pc - bk}"
+
+
+MirrorMachine.TestCase.settings = AppendOnlyMachine.TestCase.settings
+TestMirror = MirrorMachine.TestCase

@@ -242,3 +242,45 @@ def test_damaged_installation_clear_error(svc: BackupService, monkeypatch: pytes
     monkeypatch.setattr(app_mod, "HERE", tmp_path / "vuota")
     with pytest.raises(app_mod.InstallationDamagedError, match="Estrai di nuovo lo zip"):
         app_mod.create_app(svc)
+
+
+def test_mirror_option_and_removed_area_in_ui(client: TestClient, svc: BackupService, tmp_path: Path) -> None:
+    from backupsys.service import Task
+
+    csrf = _login(client)
+    disk = tmp_path / "usb"
+    disk.mkdir()
+    src = tmp_path / "Documenti"
+    src.mkdir()
+    (src / "a.txt").write_text("ciao")
+    (src / "via.txt").write_text("da togliere")
+    client.post(
+        "/destinations/save",
+        data={"csrf": csrf, "name": "USB", "path": str(disk), "removed_min_age_days": "120"},
+    )
+    dest = svc.config.destinations[0]
+    assert dest.retention.removed_min_age_days == 120
+    r = client.post(
+        "/jobs/save",
+        data={
+            "csrf": csrf,
+            "name": "Doc",
+            "sources": str(src),
+            "destinations": dest.id,
+            "schedule_kind": "manual",
+            "enabled": "on",
+            "mirror": "on",
+            "mirror_threshold": "35",
+        },
+    )
+    assert r.status_code == 303
+    job = svc.config.jobs[0]
+    assert job.mirror and job.mirror_threshold_percent == 35
+    assert "Modalità specchio" in client.get(f"/jobs/{job.id}").text
+    svc.execute(Task("backup", job.id))
+    (src / "via.txt").unlink()
+    svc.execute(Task("backup", job.id))
+    run_id = svc.catalog.last_run(job.id).id  # type: ignore[union-attr]
+    assert "Rimossi (specchio)" in client.get(f"/runs/{run_id}").text
+    page = client.get(f"/browse?job={job.id}&dest={dest.id}").text
+    assert "Rimosso dal PC il " in page

@@ -13,7 +13,7 @@ from pathlib import Path, PurePosixPath
 
 from backupsys.config.models import Destination, Job
 from backupsys.core.fsutil import is_relative_to, long_path, source_key
-from backupsys.core.layout import CURRENT, VERSIONS, DestLayout, JobLayout
+from backupsys.core.layout import CURRENT, REMOVED, VERSIONS, DestLayout, JobLayout
 from backupsys.core.manifest import load_renames
 from backupsys.security import crypto
 
@@ -61,7 +61,19 @@ def area_root(layout: JobLayout, area: str) -> Path:
     parts = area.split("/")
     if len(parts) == 2 and parts[0] == VERSIONS and parts[1] in layout.version_runs():
         return layout.versions / parts[1]
+    if len(parts) == 2 and parts[0] == REMOVED and parts[1] in layout.removed_runs():
+        return layout.removed / parts[1]
     raise ValueError(f"Area non valida: {area}")
+
+
+def area_label(area: str) -> str:
+    """Etichetta leggibile di un'area: copia corrente, versioni sostituite o file rimossi dal PC."""
+    if area == CURRENT:
+        return "Copia corrente"
+    kind, ts = area.split("/", 1)
+    d, t = ts.split("T")
+    when = f"{d} {t.replace('-', ':')[:8]}"
+    return f"Rimosso dal PC il {when}" if kind == REMOVED else f"Versione del {when}"
 
 
 def _safe_join(root: Path, rel: str) -> Path:
@@ -75,7 +87,10 @@ def _safe_join(root: Path, rel: str) -> Path:
 
 
 def areas(layout: JobLayout) -> list[str]:
-    return [CURRENT] + [f"{VERSIONS}/{ts}" for ts in reversed(layout.version_runs())]
+    """Copia corrente, poi versioni e rimossi (modalità specchio) dal più recente."""
+    dated = [(ts, f"{VERSIONS}/{ts}") for ts in layout.version_runs()]
+    dated += [(ts, f"{REMOVED}/{ts}") for ts in layout.removed_runs()]
+    return [CURRENT] + [a for _ts, a in sorted(dated, reverse=True)]
 
 
 def browse(layout: JobLayout, area: str, rel: str = "") -> list[Entry]:
@@ -113,8 +128,7 @@ def _versions_of(layout: JobLayout, rel: str, former: str | None) -> list[FileVe
             if area == CURRENT:
                 label = "Copia corrente" if former is None else "Copia con il nome precedente"
             else:
-                d, t = area.split("/")[1].split("T")
-                label = f"Versione del {d} {t.replace('-', ':')[:8]}"
+                label = area_label(area)
             out.append(FileVersion(area, label, rel, st.st_size, datetime.fromtimestamp(st.st_mtime), former))
     return out
 

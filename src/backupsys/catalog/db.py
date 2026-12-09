@@ -37,6 +37,7 @@ CREATE TABLE IF NOT EXISTS run_dests (
     versioned INTEGER DEFAULT 0,
     skipped INTEGER DEFAULT 0,
     linked INTEGER DEFAULT 0,
+    removed INTEGER DEFAULT 0,
     bytes INTEGER DEFAULT 0,
     errors INTEGER DEFAULT 0,
     pruned_versions INTEGER DEFAULT 0,
@@ -131,8 +132,9 @@ class Catalog:
     def _migrate(c: sqlite3.Connection) -> None:
         """Aggiorna i cataloghi creati da versioni precedenti (colonne aggiunte dopo)."""
         cols = {r["name"] for r in c.execute("PRAGMA table_info(run_dests)")}
-        if "linked" not in cols:
-            c.execute("ALTER TABLE run_dests ADD COLUMN linked INTEGER DEFAULT 0")
+        for col in ("linked", "removed"):
+            if col not in cols:
+                c.execute(f"ALTER TABLE run_dests ADD COLUMN {col} INTEGER DEFAULT 0")
 
     @contextmanager
     def _conn(self) -> Iterator[sqlite3.Connection]:
